@@ -33,3 +33,6 @@ changelog.d/.assembling/
 
 # Fork-only package boundary additions (npm run check:boundaries -- --local).
 scripts/package-boundaries.local.json
+
+# Keep secrets out of git (Creator Watch, 29 Nov 2026)
+.claude/settings.local.json
