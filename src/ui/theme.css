@@ -114,3 +114,23 @@ button:focus-visible {
 button:hover {
   color: white;
 }
+
+header {
+  max-width: calc(100vw - 28px);
+  flex-wrap: wrap;
+}
+.merchant-journal {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: #2c5856;
+  color: #e0fff9;
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+.merchant-journal:focus-visible {
+  outline: 2px solid #adfff2;
+}
