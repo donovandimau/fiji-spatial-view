@@ -2,4 +2,4 @@
 
 ## 13 December 2026 · Codex · Ops 2734 · Dimau Merchant
 
-In progress · Journal action on the Fiji localization branch. Ops continuity refers to an earlier revision, so the work is tracked in the PR.
+A fixed destination opens the Fiji Spatial View journal without sending coordinates, layers or other data. This source change targets only fiji-localization. The Ops continuity record references older work and cannot currently be resumed.
