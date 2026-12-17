@@ -1,6 +1,8 @@
-## 17 December 2026 · Codex · Dependency repair in progress
+## 17 December 2026 · Codex · Dependency repairs
 
-Separate localized dependency review. Preserve the branch and all other work.
+Refreshes Wrangler, Miniflare and ws on fiji-localization only. No feature or branch changes.
+
+Zero npm audit findings. Clean install and all five branch tests passed. App and Worker TypeScript checks passed. Production build passed. Recheck after merge.
 
 # Fiji Spatial View
 
