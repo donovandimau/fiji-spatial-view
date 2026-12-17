@@ -1,3 +1,7 @@
+## 17 December 2026 · Codex · codex/spatial-fork-dependencies-1712
+
+In progress. Repair the existing test failures on Windows and rerun the full suite.
+
 ## 17 December 2026 · Codex · Dependency repairs
 
 Updates affected dependency resolutions and happy-dom. Restricts editorconfig and glob overrides to js-beautify. Leaves the Fiji-specific code separate.
