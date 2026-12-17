@@ -1,3 +1,7 @@
+## 17 December 2026 · Codex · PR 4 · Windows coverage
+
+In progress. Exercise the 24 remaining skips on the existing draft branch.
+
 ## 17 December 2026 · Codex · PR 4 · Repair Windows test paths and run the full Vue suite in batches
 
 Support directory junctions for the run-switch fixture, normalize repository paths and TypeScript declaration checks, cache the camera import graph, translate the sky panel close label and test feed timing with a controlled clock. Use four workers in Windows batches and preserve both serial allocation probes.
