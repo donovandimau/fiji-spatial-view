@@ -592,12 +592,19 @@ test('an upstream that goes silent after its headers is released at the idle dea
 });
 
 test('a live feed that keeps producing is not cut off by the idle deadline', async (t) => {
+  // Advance both timers together. A busy Windows worker can otherwise run
+  // only a handful of interval callbacks during 250 ms of wall time.
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const feed = mediaUpstream({ everyMs: 10 });
   const res = pipeTarget();
   t.after(() => res.destroy());
   await proxyMediaResponse(res, feed.upstream, { idleTimeoutMs: 40 });
 
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  for (let elapsed = 0; elapsed < 250; elapsed += 10) {
+    t.mock.timers.tick(10);
+    // Let the real stream deliver each chunk and renew the idle deadline.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
   assert.equal(feed.released, false, 'a healthy feed was torn down');
   assert.equal(res.writableEnded, false, 'a healthy feed was ended early');
   assert.ok(

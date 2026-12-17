@@ -1,6 +1,8 @@
-## 17 December 2026 · Codex · codex/spatial-fork-dependencies-1712
+## 17 December 2026 · Codex · PR 4 · Repair Windows test paths and run the full Vue suite in batches
 
-In progress. Repair the existing test failures on Windows and rerun the full suite.
+Support directory junctions for the run-switch fixture, normalize repository paths and TypeScript declaration checks, cache the camera import graph, translate the sky panel close label and test feed timing with a controlled clock. Use four workers in Windows batches and preserve both serial allocation probes.
+
+All 19 previously failing tests passed by name. Full Windows npm test covered 1,526 files with 17,807 passes, 24 existing skips, no cancellations and no failures. Both allocation probes and the Vite production build passed. Vite reported large chunks. The Fiji app and unrelated feature branches were left unchanged.
 
 ## 17 December 2026 · Codex · Dependency repairs
 

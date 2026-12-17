@@ -92,8 +92,20 @@ function runTests(args) {
 
 export function runUnitTests() {
   const plan = buildUnitTestPlan(discoverUnitTestFiles());
-  const parallelStatus = runTests(['--test', ...plan.parallel]);
-  if (parallelStatus !== 0) return parallelStatus;
+  // A single argv with every test exceeds Windows' 32,767-character limit.
+  // Keep the Vue loader, process isolation and the separate allocation probes.
+  const windows = process.platform === 'win32';
+  const batchSize = windows ? 150 : Math.max(plan.parallel.length, 1);
+  let status = 0;
+  for (let i = 0; i < plan.parallel.length; i += batchSize) {
+    const result = runTests([
+      '--test',
+      ...(windows ? ['--test-concurrency=4'] : []),
+      ...plan.parallel.slice(i, i + batchSize),
+    ]);
+    if (result !== 0) status = result;
+  }
+  if (status !== 0) return status;
 
   // The GC-bracketed budgets are calibrated on every supported Node major.
   // Unsupported runtimes may still run ordinary tests, so uncalibrated runtimes skip the
