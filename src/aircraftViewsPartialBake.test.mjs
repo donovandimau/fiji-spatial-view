@@ -27,7 +27,7 @@ function fixture() {
   );
   fs.copyFileSync(shippedWebp, path.join(root, 'public/sprites/aircraft-views.webp'));
   fs.copyFileSync(shippedJson, path.join(root, 'src/data/aircraftViews.json'));
-  fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'));
+  fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   // Blender stand-in: the shipped sheet with every block not in --only zeroed,
   // as build-aircraft-view-sheet.py leaves it (np.zeros, skipped subjects).
   const stub = path.join(root, 'blender-stub.mjs');
@@ -82,9 +82,7 @@ async function cells(file) {
   return { size, grey, edgeClear, empty, airliner0: !empty.includes(0) };
 }
 
-const posixTest = process.platform === 'win32' ? test.skip : test;
-
-posixTest('partial bake: --only glider without --out keeps the shipped sheet whole', { timeout: 600000 }, async () => {
+test('partial bake: --only glider without --out keeps the shipped sheet whole', { timeout: 600000 }, async () => {
   const before = await cells(shippedWebp);
   assert.equal(before.empty.length, 0, 'the shipped sheet has no empty used cell');
   const { root, blender } = fixture();
@@ -94,6 +92,8 @@ posixTest('partial bake: --only glider without --out keeps the shipped sheet who
       env: { ...process.env, BLENDER: blender },
       encoding: 'utf8',
     });
+    assert.ifError(run.error);
+    if (run.status !== 0) assert.match(run.stderr, /--only leaves other subjects empty/);
     const after = await cells(path.join(root, 'public/sprites/aircraft-views.webp'));
     console.log(JSON.stringify({ status: run.status, stdout: run.stdout.trim(), ...after, empty: after.empty.length }));
     // The shipped-sheet predicates of viewSheet.test.mjs still pass on the result:

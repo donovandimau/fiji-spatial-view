@@ -315,17 +315,21 @@ function rowOf(region, lat) {
   return { first, next: Math.min(last, first + 1), fraction: gy - first };
 }
 
-function corner(value, weight) {
-  if (value !== FIELD_MISSING) return value;
-  return weight > 0 ? null : 0;
-}
-
 function blend(values, width, x0, x1, tx, y0, y1, ty, scale) {
-  const a = corner(values[y0 * width + x0], (1 - tx) * (1 - ty));
-  const b = corner(values[y0 * width + x1], tx * (1 - ty));
-  const c = corner(values[y1 * width + x0], (1 - tx) * ty);
-  const d = corner(values[y1 * width + x1], tx * ty);
-  if (a === null || b === null || c === null || d === null) return null;
+  const top = y0 * width;
+  const bottom = y1 * width;
+  const a = values[top + x0];
+  const b = values[top + x1];
+  const c = values[bottom + x0];
+  const d = values[bottom + x1];
+  // Unweighted corners contribute zero, including the finite missing sentinel.
+  if (
+    (a === FIELD_MISSING && (1 - tx) * (1 - ty) > 0) ||
+    (b === FIELD_MISSING && tx * (1 - ty) > 0) ||
+    (c === FIELD_MISSING && (1 - tx) * ty > 0) ||
+    (d === FIELD_MISSING && tx * ty > 0)
+  )
+    return null;
   return (
     ((a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty) / scale
   );
@@ -535,7 +539,7 @@ function gridSampler(region, values, scale, lons, lats) {
   if (!values) return () => null;
   const col = axisTerms(region, lons, columnOf);
   const row = axisTerms(region, lats, rowOf);
-  return (x, y) => {
+  const at = (x, y) => {
     if (!col.valid[x] || !row.valid[y]) return null;
     return blend(
       values,
@@ -549,6 +553,54 @@ function gridSampler(region, values, scale, lons, lats) {
       scale,
     );
   };
+  at.rows = row.valid;
+  at.paintRow = (out, offset, y, table) => {
+    if (!row.valid[y]) return;
+    const y0 = row.first[y];
+    const y1 = row.next[y];
+    const ty = row.fraction[y];
+    for (let x = 0; x < col.valid.length; x++) {
+      if (!col.valid[x]) continue;
+      const value = blend(
+        values,
+        region.width,
+        col.first[x],
+        col.next[x],
+        col.fraction[x],
+        y0,
+        y1,
+        ty,
+        scale,
+      );
+      if (value !== null) out[offset + x] = pixelColor(table, value);
+    }
+  };
+  return at;
+}
+
+function paintInterior(
+  pixels,
+  start,
+  end,
+  local,
+  scale,
+  table,
+  coarseAt,
+  y,
+  width,
+) {
+  for (let i = start; i < end; i++) {
+    const raw = local[i];
+    const value =
+      raw === FIELD_MISSING ? coarseAt(i - y * width, y) : raw / scale;
+    if (value !== null) pixels[i] = pixelColor(table, value);
+  }
+}
+
+function pixelColor(table, value) {
+  return table.packed[
+    Math.min(TABLE_SIZE, Math.max(0, Math.round(value * table.perUnit)))
+  ];
 }
 
 /**
@@ -610,16 +662,41 @@ export function paintField(manifest, grids, id, { bands, limits }) {
       samplesGrid && gridSampler(global, wide, scale, lons, lats);
     const fineAt =
       europe && !inset && gridSampler(europe, local, scale, lons, lats);
-    const lonDistance = europe && lons.map((lon) => insideLon(europe, lon));
-    const latDistance = europe && lats.map((lat) => insideLat(europe, lat));
+    // The blend curve is monotone, so evaluate it once per axis coordinate.
+    const lonWeight =
+      europe && lons.map((lon) => weightOf(europe, insideLon(europe, lon)));
+    const latWeight =
+      europe && lats.map((lat) => weightOf(europe, insideLat(europe, lat)));
     const rgba = new Uint8ClampedArray(width * height * 4);
     const pixels = new Uint32Array(rgba.buffer);
-    for (let y = 0; y < height; y++) {
+    // The inset's interior needs neither interpolation nor an alpha blend.
+    const start = inset ? lonWeight.indexOf(1) : -1;
+    let end = start;
+    if (inset && start >= 0) while (end < width && lonWeight[end] === 1) end++;
+    function paintRow(y) {
+      // Outside the inset's sample rows there is only the wrapped field.
+      if (wrapped && coarseAt.paintRow && !fineAt?.rows?.[y]) {
+        coarseAt.paintRow(pixels, y * width, y, table);
+        return;
+      }
       for (let x = 0; x < width; x++) {
+        if (x === start && latWeight[y] === 1) {
+          paintInterior(
+            pixels,
+            y * width + x,
+            y * width + end,
+            local,
+            scale,
+            table,
+            coarseAt,
+            y,
+            width,
+          );
+          x = end - 1;
+          continue;
+        }
         const index = y * width + x;
-        const w = europe
-          ? weightOf(europe, Math.min(lonDistance[x], latDistance[y]))
-          : 0;
+        const w = europe ? Math.min(lonWeight[x], latWeight[y]) : 0;
         if (inset ? w <= 0 : w >= 1) continue;
         let value;
         if (inset) {
@@ -644,11 +721,7 @@ export function paintField(manifest, grids, id, { bands, limits }) {
           }
         }
         if (value === null) continue;
-        const j = Math.min(
-          TABLE_SIZE,
-          Math.max(0, Math.round(value * table.perUnit)),
-        );
-        let color = table.packed[j];
+        let color = pixelColor(table, value);
         if (w > 0 && w < 1) {
           const alpha = fieldOpacity(scalePosition(limits, value));
           const share = inset
@@ -659,6 +732,7 @@ export function paintField(manifest, grids, id, { bands, limits }) {
         pixels[index] = color;
       }
     }
+    for (let y = 0; y < height; y++) paintRow(y);
     return {
       name: inset ? 'europe' : 'global',
       rectangle: wrapped

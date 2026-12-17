@@ -80,23 +80,51 @@ export const UNIT_TEST_NODE_FLAGS = Object.freeze([
   '--import=./build/registerVue.js',
 ]);
 
-function runTests(args) {
+function runTests(args, env = process.env) {
   const result = spawnSync(process.execPath, [...UNIT_TEST_NODE_FLAGS, ...args], {
     cwd: process.cwd(),
     stdio: 'inherit',
-    env: process.env,
+    env,
   });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
-export function runUnitTests() {
+export function runUnitTests({ complete = false } = {}) {
+  if (complete) assertCalibratedAllocationRuntime();
   const plan = buildUnitTestPlan(discoverUnitTestFiles());
   // A single argv with every test exceeds Windows' 32,767-character limit.
   // Keep the Vue loader, process isolation and the separate allocation probes.
   const windows = process.platform === 'win32';
   const batchSize = windows ? 150 : Math.max(plan.parallel.length, 1);
   let status = 0;
+  if (complete) {
+    // Keep the timing gates out of parallel batches and give each file a
+    // fresh process. Limit environment opt-ins to the files that use them.
+    const serial = new Set([
+      'src/aircraftViewsUnknownSubject.test.mjs',
+      'src/tooling/blenderCamera.test.mjs',
+      'server/ocean/globalCurrents.test.mjs',
+      'server/ocean/hycomCurrents.test.mjs',
+      'src/devCctv.test.mjs',
+      'src/devFreshDotenv.test.mjs',
+      'src/toolProjectRoot.test.mjs',
+    ]);
+    const perf = plan.parallel.filter((file) => file.endsWith('.perf.test.mjs'));
+    const integrations = plan.parallel.filter((file) => serial.has(file));
+    plan.parallel = plan.parallel.filter((file) => !serial.has(file) && !perf.includes(file));
+    const flags = ['--test', '--test-concurrency=1'];
+    // Give the benchmarks headroom for short-lived draw objects on Windows.
+    // Keep this separate from the GC-bracketed allocation checks below.
+    const heap = windows ? ['--max-semi-space-size=64'] : [];
+    status = runTests([...heap, ...flags, ...perf], { ...process.env, GEV_PERF_BUDGETS: '1' });
+    const result = runTests([...flags, ...integrations], {
+      ...process.env,
+      GEV_BLENDER_TESTS: '1',
+      GEV_LIVE_ENDPOINT_TESTS: '1',
+    });
+    if (result !== 0) status = result;
+  }
   for (let i = 0; i < plan.parallel.length; i += batchSize) {
     const result = runTests([
       '--test',
@@ -105,7 +133,7 @@ export function runUnitTests() {
     ]);
     if (result !== 0) status = result;
   }
-  if (status !== 0) return status;
+  if (!complete && status !== 0) return status;
 
   // The GC-bracketed budgets are calibrated on every supported Node major.
   // Unsupported runtimes may still run ordinary tests, so uncalibrated runtimes skip the
@@ -123,11 +151,11 @@ export function runUnitTests() {
     return 0;
   }
   for (const file of plan.serializedAllocations) {
-    const status = runTests(allocationTestArgs(file));
-    if (status !== 0) return status;
+    const result = runTests(allocationTestArgs(file));
+    if (result !== 0) status = result;
   }
-  return 0;
+  return status;
 }
 
 const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
-if (import.meta.url === invokedPath) process.exitCode = runUnitTests();
+if (import.meta.url === invokedPath) process.exitCode = runUnitTests({ complete: process.argv.includes('--complete') });

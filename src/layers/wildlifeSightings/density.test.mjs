@@ -291,7 +291,15 @@ test('progressive tile arrival fades only new cells and reuses existing glow wit
   assert.equal(h.density.size, 2);
   h.settle();
   const settled = first.color.alpha;
-  h.density.update([one, two]);
+  const snapshot = [one, two];
+  h.density.update(snapshot);
+  assert.equal(first.color.alpha, settled);
+  // A retained tile may change counts without changing the array or cell.
+  one.cellCount = 20;
+  assert.equal(h.density.update(snapshot).sightingCount, 30);
+  assert.equal(first.color.alpha, wildlifeDensityIntensity(1));
+  one.cellCount = 4;
+  h.density.update(snapshot);
   assert.equal(first.color.alpha, settled);
   h.density.update([two]);
   assert.equal(h.density.size, 1);

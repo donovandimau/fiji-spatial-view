@@ -1,3 +1,4 @@
+import { testBash } from './tooling/testBash.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -57,8 +58,8 @@ test('doctor inspects the selected project dependencies and dotenv without discl
   }
 });
 
-const bashTest = process.platform === 'win32' ? test.skip : test;
-bashTest(
+
+test(
   'launcher reads the selected project keys and starts its command while source checks use the installation',
   async () => {
     // Physical path: the launched process reports its cwd resolved, and macOS
@@ -85,7 +86,7 @@ require('node:fs').writeFileSync(process.env.TEST_CAPTURE, JSON.stringify({ cwd:
         { mode: 0o755 },
       );
       const { stdout, stderr } = await run(
-        'bash',
+        testBash,
         [path.join(sourceRoot, 'scripts/dev-fresh.sh')],
         {
           cwd: os.tmpdir(),

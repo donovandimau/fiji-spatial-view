@@ -1,3 +1,4 @@
+import { testBash } from './tooling/testBash.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -80,9 +81,9 @@ test('dev-fresh passes names-only boot provenance before resolving file fallback
   assert.match(source, /put_env GEV_KEY_SETUP_EXTERNAL_KEYS "\$\{KEY_SETUP_EXTERNAL_KEYS_CSV\}"/);
 });
 
-const bashTest = process.platform === 'win32' ? test.skip : test;
 
-bashTest('dev-fresh reports the real keyless startup map and fallback', async () => {
+
+test('dev-fresh reports the real keyless startup map and fallback', async () => {
   const script = await fs.readFile(new URL('../scripts/dev-fresh.sh', import.meta.url), 'utf8');
   const start = script.indexOf('if [[ -n "${GOOGLE_MAPS_API_KEY}" ]]; then\n  echo "Startup map:');
   const end = script.indexOf('\nfi', start);
@@ -93,7 +94,7 @@ bashTest('dev-fresh reports the real keyless startup map and fallback', async ()
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
-  const keyless = await run('bash', ['-c', block], {
+  const keyless = await run(testBash, ['-c', block], {
     env: {
       PATH: process.env.PATH,
       GOOGLE_MAPS_API_KEY: '',
@@ -112,7 +113,7 @@ bashTest('dev-fresh reports the real keyless startup map and fallback', async ()
 // keeps the keyless `dev-fresh.sh` launch alive there. Newer bash never fails
 // this way, so the idiom itself is asserted textually and the block's behavior
 // is exercised for both the keyless and the populated case.
-bashTest('the external-keys provenance block survives set -u keyless and joins names when keys are exported', async () => {
+test('the external-keys provenance block survives set -u keyless and joins names when keys are exported', async () => {
   const script = await fs.readFile(new URL('../scripts/dev-fresh.sh', import.meta.url), 'utf8');
   const start = script.indexOf('KEY_SETUP_EXTERNAL_KEYS=()');
   const csvAt = script.indexOf('KEY_SETUP_EXTERNAL_KEYS_CSV=');
@@ -125,9 +126,9 @@ bashTest('the external-keys provenance block survives set -u keyless and joins n
   const { promisify } = await import('node:util');
   const run = promisify(execFile);
   const probe = `set -u\n${block}\nprintf '%s' "$KEY_SETUP_EXTERNAL_KEYS_CSV"`;
-  const keyless = await run('bash', ['-c', probe], { env: { PATH: process.env.PATH } });
+  const keyless = await run(testBash, ['-c', probe], { env: { PATH: process.env.PATH } });
   assert.equal(keyless.stdout, '');
-  const keyed = await run('bash', ['-c', probe], {
+  const keyed = await run(testBash, ['-c', probe], {
     env: { PATH: process.env.PATH, FIRMS_MAP_KEY: 'x', TOMTOM_API_KEY: 'y' },
   });
   assert.equal(keyed.stdout, 'FIRMS_MAP_KEY,TOMTOM_API_KEY');

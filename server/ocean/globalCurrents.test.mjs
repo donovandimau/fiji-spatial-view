@@ -775,8 +775,20 @@ test('fetchGlobalCurrents: a response object without ok is refused, not read as 
 // One live probe, opt-in so the default suite stays offline and deterministic.
 const LIVE = process.env.GEV_LIVE_ENDPOINT_TESTS === '1';
 
+// NOAA sometimes returns a temporary gateway response. Retry only transient
+// responses inside a bounded live-test deadline. Validate the real data below.
+async function liveFetch(url, options) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, options);
+    if (attempt === 7 || ![502, 503, 504].includes(response.status))
+      return response;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, Math.min(10000, 1000 * 2 ** attempt)));
+  }
+}
+
 test('live: the real dataset serves a stitched, mostly-oceanic field', { skip: !LIVE }, async () => {
-  const probe = await latestTimeIso({ timeoutMs: 45000 });
+  const probe = await latestTimeIso({ fetchImpl: liveFetch, timeoutMs: 180000 });
   assert.ok(probe, 'time probe must resolve');
   assert.ok(probe.ageMs > 0, `stamp ${probe.timeIso} must be in the past`);
   assert.ok(
@@ -789,7 +801,8 @@ test('live: the real dataset serves a stitched, mostly-oceanic field', { skip: !
     box: { latMin: 30, latMax: 45, lonMin: -75, lonMax: -45 },
     targetCells: 4000,
     timeIso: probe.timeIso,
-    timeoutMs: 60000,
+    fetchImpl: liveFetch,
+    timeoutMs: 180000,
   });
   assert.equal(gulf.total, gulf.lats.length * gulf.lons.length);
   assert.ok(gulf.total <= 4000, `${gulf.total} cells must respect the budget`);
@@ -809,7 +822,8 @@ test('live: the real dataset serves a stitched, mostly-oceanic field', { skip: !
     box: { latMin: 0, latMax: 20, lonMin: 170, lonMax: -170 },
     targetCells: 2000,
     timeIso: probe.timeIso,
-    timeoutMs: 60000,
+    fetchImpl: liveFetch,
+    timeoutMs: 180000,
   });
   assert.equal(seam.source.crossesDateline, true);
   assert.equal(seam.source.urls.length, 2);

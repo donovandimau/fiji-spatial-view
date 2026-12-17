@@ -98,6 +98,9 @@ export function createWildlifeWorkQueue({
             break;
           }
           job.stage = result.value || job.stage;
+          // Publishing also refreshes selection and context in complete().
+          // Give it a fresh idle slice after the last billboard batch.
+          if (job.stage === 'overlay-publish') break;
         } while (units < 8 && now() - began < WILDLIFE_WORK_SLICE_MS);
       });
       onSlice({ startTimeMs: began, durationMs: now() - began, units });

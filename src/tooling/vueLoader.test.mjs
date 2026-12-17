@@ -24,7 +24,9 @@ const SOURCE =
 const FILE = '/virtual/Greeting.vue';
 
 test('a component compiles once and later processes read the cached module', (t) => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'gev-vue-cache-test-'));
+  const base =
+    process.platform === 'win32' ? process.env.LOCALAPPDATA : tmpdir();
+  const directory = mkdtempSync(path.join(base, 'gev-vue-cache-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const compiled = cachedVueModule(SOURCE, FILE, directory);
   assert.equal(compiled, compileVueModule(SOURCE, FILE));
@@ -80,32 +82,37 @@ test('a cache directory that cannot be written still returns the compiled module
   );
 });
 
-test(
-  'a cache directory others can write to, or a link to one, is never read',
-  {
-    skip: process.platform === 'win32',
-  },
-  (t) => {
-    const root = mkdtempSync(path.join(tmpdir(), 'gev-vue-cache-test-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const shared = path.join(root, 'shared');
-    mkdirSync(shared);
-    chmodSync(shared, 0o777);
-    // A module planted where the cache would look must not run.
-    writeFileSync(
-      path.join(shared, `${vueCacheKey(SOURCE, FILE)}.mjs`),
-      'export default "planted";',
-    );
-    assert.equal(ownCacheDirectory(shared), false);
-    assert.equal(
-      cachedVueModule(SOURCE, FILE, shared),
-      compileVueModule(SOURCE, FILE),
-    );
-    const own = path.join(root, 'own');
-    mkdirSync(own, { mode: 0o700 });
-    const link = path.join(root, 'link');
-    symlinkSync(own, link);
-    assert.equal(ownCacheDirectory(link), false);
-    assert.equal(ownCacheDirectory(own), true);
-  },
-);
+test('a cache directory others can write to, or a link to one, is never read', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gev-vue-cache-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const windows = process.platform === 'win32';
+  const profile = path.join(root, 'profile');
+  mkdirSync(profile);
+  if (windows) {
+    const previous = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = profile;
+    t.after(() => {
+      if (previous === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = previous;
+    });
+  }
+  const shared = path.join(root, 'shared');
+  mkdirSync(shared);
+  if (!windows) chmodSync(shared, 0o777);
+  // A module planted where the cache would look must not run.
+  writeFileSync(
+    path.join(shared, `${vueCacheKey(SOURCE, FILE)}.mjs`),
+    'export default "planted";',
+  );
+  assert.equal(ownCacheDirectory(shared), false);
+  assert.equal(
+    cachedVueModule(SOURCE, FILE, shared),
+    compileVueModule(SOURCE, FILE),
+  );
+  const own = path.join(profile, 'own');
+  mkdirSync(own, { mode: 0o700 });
+  const link = path.join(profile, 'link');
+  symlinkSync(own, link, windows ? 'junction' : 'dir');
+  assert.equal(ownCacheDirectory(link), false);
+  assert.equal(ownCacheDirectory(own), true);
+});
