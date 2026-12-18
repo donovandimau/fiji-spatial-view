@@ -33,24 +33,30 @@ export async function tracks(ctx: LayerContext, path: string, color: string) {
       snapshot = r.headers.get("X-Flight-Snapshot")?.slice(11, 16) ?? "";
     });
     ctx.signal.throwIfAborted();
-    if (path === "adsb" && provider) {
+    if (path === "adsb") {
+      const coverage: Record<string, string> = {
+        OpenSky: "Nadi FIR",
+        AirLabs: "Fiji islands",
+        "adsb.lol": "250 NM around Viti Levu",
+        "adsb.fi": "250 NM around Viti Levu",
+      };
       const area =
-        provider === "OpenSky"
-          ? "Nadi FIR"
-          : provider === "AirLabs"
-            ? "Fiji islands"
-            : "250 NM around Viti Levu";
-      window.dispatchEvent(
-        new CustomEvent("spatial-status", {
-          detail:
-            records.length +
-            " aircraft · " +
-            area +
-            " · " +
-            provider +
-            (delayed ? " · last update " + snapshot + " UTC" : ""),
-        }),
-      );
+        provider && Object.hasOwn(coverage, provider)
+          ? coverage[provider]
+          : null;
+      const detail = [
+        records.length + " aircraft",
+        area,
+        provider || "Source unavailable",
+        delayed
+          ? snapshot
+            ? "last update " + snapshot + " UTC"
+            : "delayed"
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      window.dispatchEvent(new CustomEvent("spatial-status", { detail }));
     }
     render();
   }
@@ -95,7 +101,7 @@ export async function tracks(ctx: LayerContext, path: string, color: string) {
         ctx.viewer.scene.requestRender();
         window.dispatchEvent(
           new CustomEvent("spatial-status", {
-            detail: path + " feed unavailable · retrying",
+            detail: path + " feed unavailable Â· retrying",
           }),
         );
       }
