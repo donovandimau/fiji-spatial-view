@@ -98,6 +98,8 @@ test('a cache directory others can write to, or a link to one, is never read', (
   }
   const shared = path.join(root, 'shared');
   mkdirSync(shared);
+  // On Windows the shared tree is outside the profile. POSIX mode bits
+  // cannot model an NTFS ACL. Test both the location rule and a junction.
   if (!windows) chmodSync(shared, 0o777);
   // A module planted where the cache would look must not run.
   writeFileSync(
@@ -115,4 +117,16 @@ test('a cache directory others can write to, or a link to one, is never read', (
   symlinkSync(own, link, windows ? 'junction' : 'dir');
   assert.equal(ownCacheDirectory(link), false);
   assert.equal(ownCacheDirectory(own), true);
+  if (windows) {
+    const nested = path.join(own, 'nested');
+    mkdirSync(nested);
+    assert.equal(ownCacheDirectory(nested), false);
+    const redirected = path.join(profile, 'redirected');
+    symlinkSync(shared, redirected, 'junction');
+    assert.equal(ownCacheDirectory(redirected), false);
+    assert.equal(
+      cachedVueModule(SOURCE, FILE, redirected),
+      compileVueModule(SOURCE, FILE),
+    );
+  }
 });

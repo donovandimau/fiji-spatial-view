@@ -1,7 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 export const ALLOCATION_TEST_FILES = Object.freeze([
   'src/data/focusAllocations.test.mjs',
@@ -90,48 +89,61 @@ function runTests(args, env = process.env) {
   return result.status ?? 1;
 }
 
-export function runUnitTests({ complete = false } = {}) {
+const serialGroups = [
+  { optIn: 'GEV_BLENDER_TESTS', files: [
+    'src/aircraftViewsUnknownSubject.test.mjs',
+    'src/tooling/blenderCamera.test.mjs',
+  ] },
+  { optIn: 'GEV_LIVE_ENDPOINT_TESTS', files: [
+    'server/ocean/globalCurrents.test.mjs',
+    'server/ocean/hycomCurrents.test.mjs',
+  ] },
+  { files: [
+    'src/devCctv.test.mjs',
+    'src/devFreshDotenv.test.mjs',
+    'src/toolProjectRoot.test.mjs',
+  ] },
+];
+
+export function runUnitTests({
+  complete = false,
+  files = discoverUnitTestFiles(),
+  run = runTests,
+} = {}) {
   if (complete) assertCalibratedAllocationRuntime();
-  const plan = buildUnitTestPlan(discoverUnitTestFiles());
+  const plan = buildUnitTestPlan(files);
   // A single argv with every test exceeds Windows' 32,767-character limit.
-  // Keep the Vue loader, process isolation and the separate allocation probes.
   const windows = process.platform === 'win32';
   const batchSize = windows ? 150 : Math.max(plan.parallel.length, 1);
   let status = 0;
+  const env = { ...process.env };
+  // Keep running the remaining batches but report the first failure.
+  function execute(args, optIn) {
+    const result = run(args, optIn ? { ...env, [optIn]: '1' } : env);
+    if (status === 0) status = result;
+  }
   if (complete) {
-    // Keep the timing gates out of parallel batches and give each file a
-    // fresh process. Limit environment opt-ins to the files that use them.
-    const serial = new Set([
-      'src/aircraftViewsUnknownSubject.test.mjs',
-      'src/tooling/blenderCamera.test.mjs',
-      'server/ocean/globalCurrents.test.mjs',
-      'server/ocean/hycomCurrents.test.mjs',
-      'src/devCctv.test.mjs',
-      'src/devFreshDotenv.test.mjs',
-      'src/toolProjectRoot.test.mjs',
-    ]);
+    const serial = new Set(serialGroups.flatMap((group) => group.files));
+    const missing = [...serial].filter((file) => !plan.parallel.includes(file));
+    if (missing.length) throw new Error('Missing serial tests: ' + missing.join(', '));
     const perf = plan.parallel.filter((file) => file.endsWith('.perf.test.mjs'));
-    const integrations = plan.parallel.filter((file) => serial.has(file));
+    // With no file arguments Node would discover and run the entire suite.
+    if (!perf.length) throw new Error('Missing performance tests');
     plan.parallel = plan.parallel.filter((file) => !serial.has(file) && !perf.includes(file));
+    for (const key of ['GEV_PERF_BUDGETS', 'GEV_BLENDER_TESTS', 'GEV_LIVE_ENDPOINT_TESTS']) {
+      delete env[key];
+    }
     const flags = ['--test', '--test-concurrency=1'];
-    // Give the benchmarks headroom for short-lived draw objects on Windows.
-    // Keep this separate from the GC-bracketed allocation checks below.
     const heap = windows ? ['--max-semi-space-size=64'] : [];
-    status = runTests([...heap, ...flags, ...perf], { ...process.env, GEV_PERF_BUDGETS: '1' });
-    const result = runTests([...flags, ...integrations], {
-      ...process.env,
-      GEV_BLENDER_TESTS: '1',
-      GEV_LIVE_ENDPOINT_TESTS: '1',
-    });
-    if (result !== 0) status = result;
+    execute([...heap, ...flags, ...perf], 'GEV_PERF_BUDGETS');
+    for (const group of serialGroups) execute([...flags, ...group.files], group.optIn);
   }
   for (let i = 0; i < plan.parallel.length; i += batchSize) {
-    const result = runTests([
+    execute([
       '--test',
       ...(windows ? ['--test-concurrency=4'] : []),
       ...plan.parallel.slice(i, i + batchSize),
     ]);
-    if (result !== 0) status = result;
   }
   if (!complete && status !== 0) return status;
 
@@ -151,11 +163,10 @@ export function runUnitTests({ complete = false } = {}) {
     return 0;
   }
   for (const file of plan.serializedAllocations) {
-    const result = runTests(allocationTestArgs(file));
-    if (result !== 0) status = result;
+    execute(allocationTestArgs(file));
   }
   return status;
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
-if (import.meta.url === invokedPath) process.exitCode = runUnitTests({ complete: process.argv.includes('--complete') });
+// Node resolves module URLs through junctions. argv[1] may use the alias.
+if (import.meta.main) process.exitCode = runUnitTests({ complete: process.argv.includes('--complete') });

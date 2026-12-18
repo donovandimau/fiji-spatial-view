@@ -1,5 +1,11 @@
 # God's Eye View Current State
 
+Wildlife density rendering batches updates and reuses unchanged ranks.
+Air quality field rendering paints in smaller loops. On Windows, the Vue
+compiler uses a cache directly under LOCALAPPDATA and compiles in memory
+when it cannot verify the directory. The complete test run separates
+performance budgets, Blender fixtures and live ocean checks.
+
 An aircraft (civil or military) faces its reported ground track, else its
 true heading (readsb `true_heading`). With neither, it faces the way its own
 fixes went (`courseFromFixes`, `src/data/courseFromFixes.js`): the course runs

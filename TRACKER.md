@@ -1,3 +1,18 @@
+## 18 December 2026 · Codex · PR 4 review
+
+Keep the first failing test exit code, require the expected serial files and
+benchmarks, and isolate Blender, live feed and performance flags. Preserve
+the Windows profile cache restriction and check nested and redirected
+directories. Use Node�s main module flag so linked checkouts run the suite.
+The localization and feature branches stay separate.
+
+The renderer checks now run on Windows. Updated ownership declarations
+for the existing Sky View, weather balloon and eclipse modules. All 156
+package groups passed. The complete run covered 17,834 tests with zero
+skips and two timing failures. All 42 geographic import tests and all
+eight benchmarks passed in focused reruns at unchanged limits. Both
+allocation probes passed, as did the build and all 15 Street Level steps.
+
 ## 17 December 2026 · Codex · PR 4 · Windows coverage
 
 Run `npm run test:complete` on Node 24 or 26 with Git Bash, Blender 5.2+ and internet access. Ordinary `npm test` keeps the live services, Blender and timing gates opt-in. The complete run isolates benchmarks, exercises real Blender and OpenUSD, and checks both live ocean feeds. Windows fixtures now use Git Bash, junctions, a named pipe and a controlled partial write. The renderer batches density updates, reuses unchanged ranks and paints the map in smaller loops.
