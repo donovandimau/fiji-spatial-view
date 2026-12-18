@@ -1,6 +1,7 @@
 # God's Eye View Current State
 
 Wildlife density rendering batches updates and reuses unchanged ranks.
+Removed points redraw before an interrupted batch can leave them visible.
 Air quality field rendering paints in smaller loops. On Windows, the Vue
 compiler uses a cache directly under LOCALAPPDATA and compiles in memory
 when it cannot verify the directory. The complete test run separates

@@ -461,8 +461,15 @@ export function createWildlifeDensity({
         entry.data = data;
       }
     }
+    let renderedRemovals = 0;
     for (const entry of entries.values()) {
       if (operations.densityRetirementVisits++ % WILDLIFE_WORK_UNIT === 0) {
+        // A replacement snapshot may keep every survivor. Show this batch
+        // before yielding because the replacement may never request a frame.
+        if (operations.densityRemoved !== renderedRemovals) {
+          renderedRemovals = operations.densityRemoved;
+          render('density');
+        }
         yield 'density';
         if (destroyed || token !== generation)
           return { sightingCount: 0, changed: false, size: entries.size };
