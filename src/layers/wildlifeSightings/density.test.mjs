@@ -291,7 +291,15 @@ test('progressive tile arrival fades only new cells and reuses existing glow wit
   assert.equal(h.density.size, 2);
   h.settle();
   const settled = first.color.alpha;
-  h.density.update([one, two]);
+  const snapshot = [one, two];
+  h.density.update(snapshot);
+  assert.equal(first.color.alpha, settled);
+  // A retained tile may change counts without changing the array or cell.
+  one.cellCount = 20;
+  assert.equal(h.density.update(snapshot).sightingCount, 30);
+  assert.equal(first.color.alpha, wildlifeDensityIntensity(1));
+  one.cellCount = 4;
+  h.density.update(snapshot);
   assert.equal(first.color.alpha, settled);
   h.density.update([two]);
   assert.equal(h.density.size, 1);
@@ -473,6 +481,33 @@ test('destroy mid-update drops the glow writes still batched', async () => {
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(h.primitives.length, 0);
+});
+
+test('superseding retirement keeps the drawn splats in sync with retained cells', () => {
+  const h = harness();
+  const cells = Array.from({ length: WILDLIFE_WORK_UNIT + 1 }, (_, i) => {
+    const id = `grid:3/4/2:${2 * Math.floor(i / 32) + 1}:${(i % 32) * 2 + 1}`;
+    const bounds = wildlifeGridCellBounds(id);
+    return {
+      id,
+      lat: (bounds.south + bounds.north) / 2,
+      lon: (bounds.west + bounds.east) / 2,
+      cellCount: 1,
+    };
+  });
+  h.density.update(cells);
+  h.settle();
+  h.renders.length = 0;
+  const work = h.density.updateWork([]);
+  assert.equal(work.next().done, false);
+  assert.equal(work.next().done, false);
+  assert.equal(h.density.size, 1);
+  // The replacement retains the one survivor, so it has no changes to flush.
+  h.density.update(cells.slice(-1));
+  assert.equal(work.next().done, true);
+  assert.equal(h.glow().length, 1);
+  assert.deepEqual(h.renders, ['density']);
+  h.density.destroy();
 });
 
 test('dense six-tile updates have a deterministic linear operation budget and no warmed writes/projections', (t) => {

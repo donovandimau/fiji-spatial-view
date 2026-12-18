@@ -214,6 +214,21 @@ export function createWildlifeDensity({
     requestRender(reason);
   };
   let metadata = new WeakMap();
+  // Panning usually changes only visibility. Compare counts, including
+  // in-place edits, before reusing the previous snapshot's percentile index.
+  let previousCounts = null;
+  let previousRank = null;
+  function ranksFor(cells) {
+    if (!Array.isArray(cells)) return wildlifeDensityRanks(cells);
+    if (previousCounts && previousCounts.length === cells.length) {
+      let i = 0;
+      while (i < cells.length && previousCounts[i] === cells[i]?.cellCount) i++;
+      if (i === cells.length) return previousRank;
+    }
+    previousCounts = cells.map((cell) => cell?.cellCount);
+    previousRank = wildlifeDensityRanks(cells);
+    return previousRank;
+  }
   const entries = new Map();
   const fading = new Set();
   let fadeTimer = null;
@@ -297,8 +312,17 @@ export function createWildlifeDensity({
   }
 
   function dataForCell(cell, operations) {
+    if (!cell) return null;
+    const old = metadata.get(cell);
     if (
-      !cell ||
+      old &&
+      old.id === cell.id &&
+      old.lat === cell.lat &&
+      old.lon === cell.lon &&
+      old.count === cell.cellCount
+    )
+      return old;
+    if (
       !Number.isFinite(cell.lat) ||
       Math.abs(cell.lat) > 90 ||
       !Number.isFinite(cell.lon) ||
@@ -307,16 +331,8 @@ export function createWildlifeDensity({
       cell.cellCount <= 0
     )
       return null;
-    const old = metadata.get(cell);
-    if (
-      old?.id === cell.id &&
-      old.lat === cell.lat &&
-      old.lon === cell.lon &&
-      old.count === cell.cellCount
-    )
-      return old;
     const bounds =
-      old?.id === cell.id ? old.bounds : wildlifeGridCellBounds(cell.id);
+      old && old.id === cell.id ? old.bounds : wildlifeGridCellBounds(cell.id);
     if (!bounds) return null;
     const samePosition = old?.lat === cell.lat && old?.lon === cell.lon;
     const data = {
@@ -368,21 +384,31 @@ export function createWildlifeDensity({
       ),
     );
     const insideHorizon = horizonTest(pose?.position, MINIMUM_RADIUS);
-    const rankOf = wildlifeDensityRanks(cells);
+    const rankOf = ranksFor(cells);
+    const batch = entries.size ? WILDLIFE_WORK_UNIT : WILDLIFE_WORK_UNIT / 2;
     for (const cell of cells) {
-      if (operations.densityVisits++ % WILDLIFE_WORK_UNIT === 0) {
+      if (operations.densityVisits++ % batch === 0) {
+        // Charge drawing to the same bounded batch as the cell visits. A
+        // synchronous drain otherwise submits thousands of new splats at once.
+        if (changed) collection?.flush();
         yield 'density';
         if (destroyed || token !== generation)
           return { sightingCount: 0, changed: false, size: entries.size };
       }
       const data = dataForCell(cell, operations);
+      if (!data) continue;
+      const visible = intersects(data.bounds, boxes);
       if (
-        !data ||
-        !intersects(data.bounds, boxes, (WILDLIFE_DENSITY_OVERLAP - 1) / 2) ||
+        (!visible &&
+          !intersects(
+            data.bounds,
+            boxes,
+            (WILDLIFE_DENSITY_OVERLAP - 1) / 2,
+          )) ||
         isPointVisible?.(data.position) === false
       )
         continue;
-      if (intersects(data.bounds, boxes))
+      if (visible)
         sightingCount = Math.min(
           Number.MAX_SAFE_INTEGER,
           sightingCount + data.count,
@@ -393,11 +419,22 @@ export function createWildlifeDensity({
         insideHorizon?.(data.position, data.width / 2) === false
       )
         continue;
-      const rank = rankOf(data.count);
       let entry = entries.get(data.id);
+      const rank =
+        entry?.rankOf === rankOf && entry.data.count === data.count
+          ? entry.rank
+          : rankOf(data.count);
       if (!entry) {
         ensureCollection();
-        entry = { data, rank, opacity, fade: 1, seen: token, point: null };
+        entry = {
+          data,
+          rank,
+          rankOf,
+          opacity,
+          fade: 1,
+          seen: token,
+          point: null,
+        };
         entry.point = collection.add({
           position: data.position,
           color: color(entry),
@@ -408,6 +445,7 @@ export function createWildlifeDensity({
         changed = true;
       } else {
         entry.seen = token;
+        entry.rankOf = rankOf;
         if (entry.data.position !== data.position) {
           collection.setPosition(entry.point, data.position);
           operations.densityWrites++;
@@ -423,8 +461,15 @@ export function createWildlifeDensity({
         entry.data = data;
       }
     }
-    for (const [id, entry] of entries) {
+    let renderedRemovals = 0;
+    for (const entry of entries.values()) {
       if (operations.densityRetirementVisits++ % WILDLIFE_WORK_UNIT === 0) {
+        // A replacement snapshot may keep every survivor. Show this batch
+        // before yielding because the replacement may never request a frame.
+        if (operations.densityRemoved !== renderedRemovals) {
+          renderedRemovals = operations.densityRemoved;
+          render('density');
+        }
         yield 'density';
         if (destroyed || token !== generation)
           return { sightingCount: 0, changed: false, size: entries.size };
@@ -432,7 +477,7 @@ export function createWildlifeDensity({
       if (entry.seen === token) continue;
       collection.remove(entry.point);
       fading.delete(entry);
-      entries.delete(id);
+      entries.delete(entry.data.id);
       operations.densityRemoved++;
       changed = true;
     }
@@ -452,7 +497,10 @@ export function createWildlifeDensity({
     fadeTimer = null;
     entries.clear();
     fading.clear();
-    if (!keepMetadata) metadata = new WeakMap();
+    if (!keepMetadata) {
+      metadata = new WeakMap();
+      previousCounts = previousRank = null;
+    }
     if (collection) {
       collection.destroy();
       collection = null;

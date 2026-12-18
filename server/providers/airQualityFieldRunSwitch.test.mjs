@@ -70,7 +70,9 @@ test('a current symlink switched mid-request still serves one run', async (t) =>
     Buffer.from(bytesA.map((byte) => byte ^ 0xff)),
   );
   const current = path.join(root, 'current');
-  symlinkSync(runA, current);
+  // Junctions do not require Windows developer mode or symlink privileges.
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  symlinkSync(runA, current, linkType);
   const runAName = JSON.parse(
     readFileSync(path.join(runA, 'manifest.json'), 'utf8'),
   ).run;
@@ -84,7 +86,11 @@ test('a current symlink switched mid-request still serves one run', async (t) =>
     if (!switched && String(file).endsWith('manifest.json')) {
       switched = true;
       const next = path.join(root, 'next');
-      symlinkSync(runB, next);
+      symlinkSync(runB, next, linkType);
+      // Windows cannot replace a directory junction by rename. Move the old
+      // link aside within this synchronous hook, before the grid read resumes.
+      if (process.platform === 'win32')
+        renameSync(current, path.join(root, 'previous'));
       renameSync(next, current);
     }
     return handle;

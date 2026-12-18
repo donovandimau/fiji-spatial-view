@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   lstatSync,
+  realpathSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -151,7 +152,16 @@ function isOwnDirectory(directory) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stats = lstatSync(directory);
     if (!stats.isDirectory()) return false;
-    if (process.platform === 'win32') return true;
+    if (process.platform === 'win32') {
+      // Windows chmod does not describe NTFS access. Trust only a real
+      // direct child of the local profile, never a redirected temp tree.
+      const profile = process.env.LOCALAPPDATA;
+      return (
+        !!profile &&
+        path.dirname(realpathSync.native(directory)) ===
+          realpathSync.native(profile)
+      );
+    }
     return stats.uid === process.getuid() && (stats.mode & 0o022) === 0;
   } catch {
     return false;

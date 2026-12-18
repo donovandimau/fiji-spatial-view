@@ -28,11 +28,10 @@ test(
   'bake: an unknown --only name fails before writing anything',
   {
     timeout: 600000,
-    skip: !optedIn
-      ? 'starts Blender: run with npm run test:blender'
-      : !hasBlender && 'Blender could not start in background mode',
+    skip: !optedIn && 'starts Blender: run with npm run test:blender',
   },
   async () => {
+    assert.ok(hasBlender, 'Blender could not start in background mode');
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'unknown-subject-'));
     try {
       const run = spawnSync(

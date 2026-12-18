@@ -606,9 +606,37 @@ test('a scene is selected by sceneId', () => {
 });
 
 const usdcat = spawnSync('usdcat', ['--help']).status === 0;
+const blender =
+  process.env.GEV_BLENDER_TESTS === '1' && (process.env.BLENDER || 'blender');
+
+// Blender ships OpenUSD's own Python bindings. Read the generated layer
+// through pxr when a standalone usdcat executable is unavailable.
+function parseStage(file) {
+  if (usdcat) return spawnSync('usdcat', [file], { encoding: 'utf8' });
+  const script = [
+    'import sys',
+    'from pxr import Usd',
+    'stage = Usd.Stage.Open(sys.argv[-1])',
+    'print(stage.GetRootLayer().ExportToString())',
+  ].join('\n');
+  return spawnSync(
+    blender,
+    [
+      '-b',
+      '--factory-startup',
+      '--python-exit-code',
+      '1',
+      '--python-expr',
+      script,
+      '--',
+      file,
+    ],
+    { encoding: 'utf8', timeout: 120000 },
+  );
+}
 test(
   'OpenUSD parses the stage',
-  { skip: !usdcat && 'usdcat is not installed' },
+  { skip: !usdcat && !blender && 'run with usdcat or GEV_BLENDER_TESTS=1' },
   () => {
     const directory = mkdtempSync(join(tmpdir(), 'gev usd '));
     try {
@@ -623,7 +651,8 @@ test(
         },
       ]);
       writeFileSync(file, adapter.exportCameraUsda(p, options()).usda);
-      const result = spawnSync('usdcat', [file], { encoding: 'utf8' });
+      const result = parseStage(file);
+      assert.ifError(result.error);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /def Camera "Shot_002_b"/);
       assert.match(result.stdout, /float focalLength = 0\.18/);

@@ -1,7 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 export const ALLOCATION_TEST_FILES = Object.freeze([
   'src/data/focusAllocations.test.mjs',
@@ -80,20 +79,73 @@ export const UNIT_TEST_NODE_FLAGS = Object.freeze([
   '--import=./build/registerVue.js',
 ]);
 
-function runTests(args) {
+function runTests(args, env = process.env) {
   const result = spawnSync(process.execPath, [...UNIT_TEST_NODE_FLAGS, ...args], {
     cwd: process.cwd(),
     stdio: 'inherit',
-    env: process.env,
+    env,
   });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
-export function runUnitTests() {
-  const plan = buildUnitTestPlan(discoverUnitTestFiles());
-  const parallelStatus = runTests(['--test', ...plan.parallel]);
-  if (parallelStatus !== 0) return parallelStatus;
+const serialGroups = [
+  { optIn: 'GEV_BLENDER_TESTS', files: [
+    'src/aircraftViewsUnknownSubject.test.mjs',
+    'src/tooling/blenderCamera.test.mjs',
+  ] },
+  { optIn: 'GEV_LIVE_ENDPOINT_TESTS', files: [
+    'server/ocean/globalCurrents.test.mjs',
+    'server/ocean/hycomCurrents.test.mjs',
+  ] },
+  { files: [
+    'src/devCctv.test.mjs',
+    'src/devFreshDotenv.test.mjs',
+    'src/toolProjectRoot.test.mjs',
+  ] },
+];
+
+export function runUnitTests({
+  complete = false,
+  files = discoverUnitTestFiles(),
+  run = runTests,
+} = {}) {
+  if (complete) assertCalibratedAllocationRuntime();
+  const plan = buildUnitTestPlan(files);
+  // A single argv with every test exceeds Windows' 32,767-character limit.
+  const windows = process.platform === 'win32';
+  const batchSize = windows ? 150 : Math.max(plan.parallel.length, 1);
+  let status = 0;
+  const env = { ...process.env };
+  // Keep running the remaining batches but report the first failure.
+  function execute(args, optIn) {
+    const result = run(args, optIn ? { ...env, [optIn]: '1' } : env);
+    if (status === 0) status = result;
+  }
+  if (complete) {
+    const serial = new Set(serialGroups.flatMap((group) => group.files));
+    const missing = [...serial].filter((file) => !plan.parallel.includes(file));
+    if (missing.length) throw new Error('Missing serial tests: ' + missing.join(', '));
+    const perf = plan.parallel.filter((file) => file.endsWith('.perf.test.mjs'));
+    // With no file arguments Node would discover and run the entire suite.
+    if (!perf.length) throw new Error('Missing performance tests');
+    plan.parallel = plan.parallel.filter((file) => !serial.has(file) && !perf.includes(file));
+    for (const key of ['GEV_PERF_BUDGETS', 'GEV_BLENDER_TESTS', 'GEV_LIVE_ENDPOINT_TESTS']) {
+      delete env[key];
+    }
+    const flags = ['--test', '--test-concurrency=1'];
+    const heap = windows ? ['--max-semi-space-size=64'] : [];
+    execute([...heap, ...flags, ...perf], 'GEV_PERF_BUDGETS');
+    for (const group of serialGroups) execute([...flags, ...group.files], group.optIn);
+  }
+  for (let i = 0; i < plan.parallel.length; i += batchSize) {
+    execute([
+      '--test',
+      ...(windows ? ['--test-concurrency=4'] : []),
+      ...plan.parallel.slice(i, i + batchSize),
+    ]);
+  }
+  if (!complete && status !== 0) return status;
 
   // The GC-bracketed budgets are calibrated on every supported Node major.
   // Unsupported runtimes may still run ordinary tests, so uncalibrated runtimes skip the
@@ -111,11 +163,10 @@ export function runUnitTests() {
     return 0;
   }
   for (const file of plan.serializedAllocations) {
-    const status = runTests(allocationTestArgs(file));
-    if (status !== 0) return status;
+    execute(allocationTestArgs(file));
   }
-  return 0;
+  return status;
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
-if (import.meta.url === invokedPath) process.exitCode = runUnitTests();
+// Node resolves module URLs through junctions. argv[1] may use the alias.
+if (import.meta.main) process.exitCode = runUnitTests({ complete: process.argv.includes('--complete') });

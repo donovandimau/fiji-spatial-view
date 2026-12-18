@@ -5,6 +5,7 @@
  */
 
 import { h, render } from 'vue';
+import { t } from '../../i18n/index.js';
 import UiCloseButton from '../../ui/kit/UiCloseButton.vue';
 
 const CLOSER_STYLE = Object.freeze({
@@ -513,7 +514,7 @@ export function createSkyPanel(
   const drawCloser = () =>
     render(
       h(UiCloseButton, {
-        label: closeLabel || 'Close',
+        label: closeLabel || t('Close the sky view'),
         title: closeLabel || undefined,
         bare: true,
         class: 'eclipse-sky-view-close',

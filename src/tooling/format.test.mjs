@@ -74,26 +74,19 @@ test('invalid, ignored and missing scope entries fail before any file is written
   }
 });
 
-test(
-  'formatting rejects a symlink outside the repository',
-  { skip: process.platform === 'win32' },
-  async (t) => {
-    const root = await fixture(t, ['adopted.js', 'outside.js']);
-    const other = await fixture(t);
-    await symlink(
-      path.join(other, 'adopted.js'),
-      path.join(root, 'outside.js'),
-    );
-    await assert.rejects(
-      formatAdoptedFiles(root, '--write'),
-      /repository files/,
-    );
-    assert.equal(
-      await readFile(path.join(root, 'adopted.js'), 'utf8'),
-      'const value="yes"\r\n',
-    );
-  },
-);
+test('formatting rejects a symlink outside the repository', async (t) => {
+  const windows = process.platform === 'win32';
+  const outside = windows ? 'outside/adopted.js' : 'outside.js';
+  const root = await fixture(t, ['adopted.js', outside]);
+  const other = await fixture(t);
+  if (windows) await symlink(other, path.join(root, 'outside'), 'junction');
+  else await symlink(path.join(other, 'adopted.js'), path.join(root, outside));
+  await assert.rejects(formatAdoptedFiles(root, '--write'), /repository files/);
+  assert.equal(
+    await readFile(path.join(root, 'adopted.js'), 'utf8'),
+    'const value="yes"\r\n',
+  );
+});
 
 test('runtime discovery includes new nested modules and respects Git and formatter exclusions', async (t) => {
   const root = await fixture(t);
@@ -157,29 +150,33 @@ test('runtime scope rejects unsafe roots before formatting existing entries', as
   }
 });
 
-test(
-  'discovered runtime symlinks cannot escape the repository',
-  { skip: process.platform === 'win32' },
-  async (t) => {
-    const root = await fixture(t);
-    const other = await fixture(t);
-    execFileSync('git', ['init', '-q'], { cwd: root });
-    await mkdir(path.join(root, 'src'));
-    await writeFile(
-      path.join(root, 'scripts/format-runtime.json'),
-      JSON.stringify({ roots: ['src'] }),
-    );
+test('discovered runtime symlinks cannot escape the repository', async (t) => {
+  const root = await fixture(t);
+  const other = await fixture(t);
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  await mkdir(path.join(root, 'src'));
+  await writeFile(
+    path.join(root, 'scripts/format-runtime.json'),
+    JSON.stringify({ roots: ['src'] }),
+  );
+  if (process.platform === 'win32') {
+    // Git does not descend into junctions. Track the path before linking
+    // its parent out of the tree so discovery must validate the real path.
+    const dir = path.join(root, 'src/nested');
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'adopted.js'), 'export const n=1;');
+    execFileSync('git', ['add', 'src/nested/adopted.js'], { cwd: root });
+    await rm(dir, { recursive: true });
+    await symlink(other, dir, 'junction');
+  } else {
     await symlink(
       path.join(other, 'adopted.js'),
       path.join(root, 'src/outside.js'),
     );
-    await assert.rejects(
-      formatAdoptedFiles(root, '--write'),
-      /repository files/,
-    );
-    assert.equal(
-      await readFile(path.join(root, 'adopted.js'), 'utf8'),
-      'const value="yes"\r\n',
-    );
-  },
-);
+  }
+  await assert.rejects(formatAdoptedFiles(root, '--write'), /repository files/);
+  assert.equal(
+    await readFile(path.join(root, 'adopted.js'), 'utf8'),
+    'const value="yes"\r\n',
+  );
+});

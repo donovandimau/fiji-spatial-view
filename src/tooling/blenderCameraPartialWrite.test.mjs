@@ -48,44 +48,70 @@ const argsFor = (input, output, fps = '30') => [
 ];
 const dir = () => mkdtempSync(join(tmpdir(), 'gev-camera-repro-'));
 
-test(
-  'a failed write leaves no partial stage and a retry succeeds',
-  { skip: process.platform === 'win32' },
-  () => {
-    const d = dir();
-    try {
-      const input = join(d, 'scene.json');
+test('a failed write leaves no partial stage and a retry succeeds', () => {
+  const d = dir();
+  try {
+    const input = join(d, 'scene.json');
+    writeFileSync(
+      input,
+      JSON.stringify(
+        doc([{ id: 'a', durationSec: 60, holdSec: 0, camera: pose() }]),
+      ),
+    );
+    const out = join(d, 'o.usda');
+    // RLIMIT_FSIZE (32 KiB) stands in for a full disk: write() fails with EFBIG after a prefix.
+    // Windows lacks RLIMIT_FSIZE. Preload a fault in this child only.
+    // Write an actual prefix before reporting ENOSPC to the real CLI.
+    const fail = join(d, 'full-disk.cjs');
+    if (process.platform === 'win32') {
       writeFileSync(
-        input,
-        JSON.stringify(
-          doc([{ id: 'a', durationSec: 60, holdSec: 0, camera: pose() }]),
-        ),
-      );
-      const out = join(d, 'o.usda');
-      // RLIMIT_FSIZE (32 KiB) stands in for a full disk: write() fails with EFBIG after a prefix.
-      const r = spawnSync(
-        '/bin/sh',
+        fail,
         [
-          '-c',
-          'ulimit -f 64; exec "$0" "$@"',
-          process.execPath,
-          ...argsFor(input, out),
-        ],
-        { encoding: 'utf8' },
+          "const fs = require('node:fs/promises');",
+          'const open = fs.open;',
+          'fs.open = async (name, flags, ...rest) => {',
+          '  const handle = await open(name, flags, ...rest);',
+          "  if (flags === 'wx') handle.writeFile = async text => {",
+          '    await handle.write(text.slice(0, 32768));',
+          "    throw Object.assign(new Error('disk full after prefix'), { code: 'ENOSPC' });",
+          '  };',
+          '  return handle;',
+          '};',
+          "require('node:module').syncBuiltinESMExports();",
+        ].join('\n'),
       );
-      assert.equal(r.status, 1, r.stderr);
-      assert.equal(
-        existsSync(out),
-        false,
-        'truncated stage left at the final path',
-      );
-      const retry = spawnSync(process.execPath, argsFor(input, out), {
-        encoding: 'utf8',
-      });
-      assert.equal(retry.status, 0, retry.stderr);
-      assert.ok(readFileSync(out, 'utf8').trimEnd().endsWith('}'));
-    } finally {
-      rmSync(d, { recursive: true, force: true });
     }
-  },
-);
+    const r =
+      process.platform === 'win32'
+        ? spawnSync(
+            process.execPath,
+            ['--require', fail, ...argsFor(input, out)],
+            { encoding: 'utf8' },
+          )
+        : spawnSync(
+            '/bin/sh',
+            [
+              '-c',
+              'ulimit -f 64; exec "$0" "$@"',
+              process.execPath,
+              ...argsFor(input, out),
+            ],
+            { encoding: 'utf8' },
+          );
+    assert.equal(r.status, 1, r.stderr);
+    if (process.platform === 'win32')
+      assert.match(r.stderr, /disk full after prefix/);
+    assert.equal(
+      existsSync(out),
+      false,
+      'truncated stage left at the final path',
+    );
+    const retry = spawnSync(process.execPath, argsFor(input, out), {
+      encoding: 'utf8',
+    });
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.ok(readFileSync(out, 'utf8').trimEnd().endsWith('}'));
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

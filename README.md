@@ -558,6 +558,19 @@ src/
 
 See [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) for the authoritative runtime reference.
 
+### Running the full test suite
+
+Use `npm test` for local checks without live feeds or Blender. On Windows,
+install Git Bash or set `GEV_TEST_BASH` to its executable.
+
+Run `npm run test:complete` on an idle machine with Node 24 or 26 and
+Blender 5.2 or newer on PATH (or set `BLENDER` to the executable). It runs
+the timing benchmarks serially, opens the exported camera stage with
+`usdcat` or Blender's OpenUSD bindings, and requests public NOAA and HYCOM
+data. Transient gateway errors can add several minutes. The command also
+runs the ordinary tests and both allocation checks. Missing tools, an
+unavailable feed or an exceeded budget cause a failing exit status.
+
 ---
 
 ## 🔑 API Keys

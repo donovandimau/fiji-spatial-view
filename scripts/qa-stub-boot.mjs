@@ -420,7 +420,7 @@ async function run(args) {
   } else console.log('ok: the application runs on the stub renderer');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`)
+if (import.meta.main)
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

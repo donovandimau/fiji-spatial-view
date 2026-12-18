@@ -23,6 +23,8 @@ const PIXEL_PNGS = [
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==',
 ];
 const PIXEL_PNG = PIXEL_PNGS[0];
+const RED_BLUE_WEBM =
+  'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALfEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggK37AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECfQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgkLCBILqBIJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMi4wMDAwMDAwMDAAH0O2dUE654EAo76BAACAEAMAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gD+gIIWQy9AP79bvP/45k3MMT/jm3/8WE8DijI//FRAKOVgQDIALEBAAUQrAAYABhYL/QACHAAo5WBAZAAsQEABRCsABgAGFgv9AAIcACjlYECWACxAQAFEKwAGAAYWC/0AAhwAKOVgQMgALEBAAUQrAAYABhYL/QACHAAo72BA+iA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEIPQD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5WBBLAAsQEABRCsABgAGFgv9AAIcACjlYEFeACxAQAFEKwAGAAYWC/0AAhwAKOVgQZAALEBAAUQrAAYABhYL/QACHAAo5WBBwgAsQEABRCsABgAGFgv9AAIcAAcU7tro7uPs4EAt4r3gQHxggF38IEDu5CzggPot4r3gQHxggF38IGf';
 
 const DOT = {
   svg: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="8" fill="#fff"/></svg>',
@@ -5907,76 +5909,60 @@ export function portChecks() {
       async (h, r) => {
         if (h.pixels === false)
           return { skip: 'this harness reads no drawn pixels' };
-        if (typeof MediaRecorder !== 'function')
-          return { skip: 'no MediaRecorder to make a video with' };
+        if (
+          typeof document !== 'undefined' &&
+          document
+            .createElement('video')
+            .canPlayType('video/webm; codecs="vp8"') === ''
+        )
+          return { skip: 'this browser cannot decode VP8 WebM' };
         await overAustin(h, r, 200000);
-        // Two seconds of video: red, then blue.
-        const canvas = document.createElement('canvas');
-        canvas.width = 32;
-        canvas.height = 32;
-        const g = canvas.getContext('2d');
-        const recorder = new MediaRecorder(canvas.captureStream(30), {
-          mimeType: 'video/webm',
-        });
-        const chunks = [];
-        recorder.ondataavailable = (e) => chunks.push(e.data);
-        let colour = '#ff0000';
-        const fill = () => {
-          g.fillStyle = colour;
-          g.fillRect(0, 0, 32, 32);
-        };
-        // Red from the first recorded frame: a blank canvas until the first
-        // tick read dark early in the segment on a loaded runner.
-        fill();
-        const paint = setInterval(fill, 20);
-        const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-        recorder.start();
-        await wait(1000);
-        colour = '#0000ff';
-        await wait(1000);
-        await new Promise((done) => {
-          recorder.onstop = done;
-          recorder.stop();
-        });
-        clearInterval(paint);
-        const url = URL.createObjectURL(
-          new Blob(chunks, { type: 'video/webm' }),
+        // A live canvas recorder can finish with only a WebM header in headless
+        // Chrome. Use the same two colours with exact, seekable timestamps.
+        // VP8, 32x32 at 5 fps, five red frames then five blue, keyframe per colour.
+        const bytes = Uint8Array.from(atob(RED_BLUE_WEBM), (c) =>
+          c.charCodeAt(0),
         );
-        const t0 = r.frame.time();
-        const layer = r.globe.imagery.add({
-          kind: 'single-image',
-          url: PIXEL_PNG,
-          rectangle: {
-            west: AUSTIN.lon - 2,
-            south: AUSTIN.lat - 2,
-            east: AUSTIN.lon + 2,
-            north: AUSTIN.lat + 2,
-          },
-        });
-        const ready = [];
-        layer.on('frameReady', (time) => ready.push(time));
-        const shows = async (ms, like, what) => {
-          const before = ready.length;
-          layer.setFrameTime(ms);
-          for (let i = 0; i < 500 && ready.length === before; i++) {
-            await drawn(h, r, 1);
-            await wait(10);
-          }
-          ok(ready.length > before, `${what}: ready`);
-          r.frame.renderNow();
-          const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
-          const image = r.readPixels({
-            crop: {
-              x: Math.round(s.x),
-              y: Math.round(s.y),
-              width: 1,
-              height: 1,
+        const url = URL.createObjectURL(
+          new Blob([bytes], { type: 'video/webm' }),
+        );
+        let layer;
+        try {
+          const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+          const t0 = r.frame.time();
+          layer = r.globe.imagery.add({
+            kind: 'single-image',
+            url: PIXEL_PNG,
+            rectangle: {
+              west: AUSTIN.lon - 2,
+              south: AUSTIN.lat - 2,
+              east: AUSTIN.lon + 2,
+              north: AUSTIN.lat + 2,
             },
           });
-          const [red, , blue] = image.data;
-          ok(like(red, blue), `${what}: (${red}, ${blue})`);
-        };
-        try {
+          const ready = [];
+          layer.on('frameReady', (time) => ready.push(time));
+          const shows = async (ms, like, what) => {
+            const before = ready.length;
+            layer.setFrameTime(ms);
+            for (let i = 0; i < 500 && ready.length === before; i++) {
+              await drawn(h, r, 1);
+              await wait(10);
+            }
+            ok(ready.length > before, `${what}: ready`);
+            r.frame.renderNow();
+            const s = r.query.project(h.toEcef({ ...AUSTIN, height: 0 }));
+            const image = r.readPixels({
+              crop: {
+                x: Math.round(s.x),
+                y: Math.round(s.y),
+                width: 1,
+                height: 1,
+              },
+            });
+            const [red, , blue] = image.data;
+            ok(like(red, blue), `${what}: (${red}, ${blue})`);
+          };
           layer.setFrames(
             { kind: 'video', segments: [{ url, start: t0, end: t0 + 2000 }] },
             { clock: 'own' },
@@ -5988,8 +5974,11 @@ export function portChecks() {
           await shows(t0 - 60000, red, 'before it: its start');
           await shows(t0 + 60000, blue, 'after it: its end');
         } finally {
-          layer.remove();
-          URL.revokeObjectURL(url);
+          try {
+            layer?.remove();
+          } finally {
+            URL.revokeObjectURL(url);
+          }
         }
       },
       { capability: 'imageryFrames', bareSky: true },
