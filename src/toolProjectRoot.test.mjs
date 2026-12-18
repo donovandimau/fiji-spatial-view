@@ -58,69 +58,65 @@ test('doctor inspects the selected project dependencies and dotenv without discl
   }
 });
 
-
-test(
-  'launcher reads the selected project keys and starts its command while source checks use the installation',
-  async () => {
-    // Physical path: the launched process reports its cwd resolved, and macOS
-    // reaches the temp directory through a symlink.
-    const root = await makeFixtureRoot('gev other project-');
-    try {
-      const bin = path.join(root, 'bin');
-      await mkdir(bin);
-      await writeFile(
-        path.join(root, '.env'),
-        'GOOGLE_MAPS_API_KEY=fixture-browser\nGOOGLE_MAPS_SERVER_API_KEY=fixture-server\nOPENAI_API_KEY=fixture-voice\n',
-      );
-      for (const command of ['security', 'pkill', 'lsof']) {
-        await writeFile(path.join(bin, command), '#!/bin/sh\nexit 1\n', {
-          mode: 0o755,
-        });
-      }
-      const capture = path.join(root, 'capture.json');
-      await writeFile(
-        path.join(bin, 'npm'),
-        `#!/usr/bin/env node
+test('launcher reads the selected project keys and starts its command while source checks use the installation', async () => {
+  // Physical path: the launched process reports its cwd resolved, and macOS
+  // reaches the temp directory through a symlink.
+  const root = await makeFixtureRoot('gev other project-');
+  try {
+    const bin = path.join(root, 'bin');
+    await mkdir(bin);
+    await writeFile(
+      path.join(root, '.env'),
+      'GOOGLE_MAPS_API_KEY=fixture-browser\nGOOGLE_MAPS_SERVER_API_KEY=fixture-server\nOPENAI_API_KEY=fixture-voice\n',
+    );
+    for (const command of ['security', 'pkill', 'lsof']) {
+      await writeFile(path.join(bin, command), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
+      });
+    }
+    const capture = path.join(root, 'capture.json');
+    await writeFile(
+      path.join(bin, 'npm'),
+      `#!/usr/bin/env node
 require('node:fs').writeFileSync(process.env.TEST_CAPTURE, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2), browser: process.env.GOOGLE_MAPS_API_KEY, server: process.env.GOOGLE_MAPS_SERVER_API_KEY, voice: process.env.OPENAI_API_KEY, provenance: process.env.GEV_KEY_SETUP_EXTERNAL_KEYS }));
 `,
-        { mode: 0o755 },
-      );
-      const { stdout, stderr } = await run(
-        testBash,
-        [path.join(sourceRoot, 'scripts/dev-fresh.sh')],
-        {
-          cwd: os.tmpdir(),
-          env: {
-            PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-            GEV_PROJECT_ROOT: root,
-            TEST_CAPTURE: capture,
-            GOOGLE_MAPS_SERVER_API_KEY: 'fixture-exported-server',
-          },
-          timeout: 30000,
+      { mode: 0o755 },
+    );
+    const { stdout, stderr } = await run(
+      testBash,
+      [path.join(sourceRoot, 'scripts/dev-fresh.sh')],
+      {
+        cwd: os.tmpdir(),
+        env: {
+          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+          GEV_PROJECT_ROOT: root,
+          TEST_CAPTURE: capture,
+          GOOGLE_MAPS_SERVER_API_KEY: 'fixture-exported-server',
         },
-      );
-      const result = JSON.parse(await readFile(capture, 'utf8'));
-      assert.equal(result.cwd, root);
-      assert.deepEqual(result.args, [
-        'run',
-        'dev',
-        '--',
-        '--host',
-        'localhost',
-        '--port',
-        '4173',
-        '--force',
-      ]);
-      assert.equal(result.browser, 'fixture-browser');
-      assert.equal(result.server, 'fixture-exported-server');
-      assert.equal(result.voice, 'fixture-voice');
-      assert.equal(result.provenance, 'GOOGLE_MAPS_SERVER_API_KEY');
-      assert.doesNotMatch(
-        stdout + stderr,
-        /fixture-browser|fixture-exported-server|fixture-voice/,
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  },
-);
+        timeout: 30000,
+      },
+    );
+    const result = JSON.parse(await readFile(capture, 'utf8'));
+    assert.equal(result.cwd, root);
+    assert.deepEqual(result.args, [
+      'run',
+      'dev',
+      '--',
+      '--host',
+      'localhost',
+      '--port',
+      '4173',
+      '--force',
+    ]);
+    assert.equal(result.browser, 'fixture-browser');
+    assert.equal(result.server, 'fixture-exported-server');
+    assert.equal(result.voice, 'fixture-voice');
+    assert.equal(result.provenance, 'GOOGLE_MAPS_SERVER_API_KEY');
+    assert.doesNotMatch(
+      stdout + stderr,
+      /fixture-browser|fixture-exported-server|fixture-voice/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
