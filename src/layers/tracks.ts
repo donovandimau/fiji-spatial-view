@@ -101,7 +101,7 @@ export async function tracks(ctx: LayerContext, path: string, color: string) {
         ctx.viewer.scene.requestRender();
         window.dispatchEvent(
           new CustomEvent("spatial-status", {
-            detail: path + " feed unavailable Â· retrying",
+            detail: path + " feed unavailable · retrying",
           }),
         );
       }
