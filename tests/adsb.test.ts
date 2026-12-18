@@ -110,17 +110,93 @@ test("AirLabs trial reads both Fiji boxes and keeps only recent local positions"
     const bbox = url.searchParams.get("bbox");
     boxes.push(bbox);
     const lng = bbox.startsWith("-22,-180") ? -179.5 : 178;
-    return Response.json({response: [
-      {hex: "A", flight_icao: "FJ1", updated: now - 5, lng, lat: -17, alt: 200},
-      {hex: "B", updated: now - 650, lng, lat: -17},
-      {hex: "C", updated: now, lng: 12, lat: -17},
-    ]});
+    return Response.json({
+      response: [
+        {
+          hex: "A",
+          flight_icao: "FJ1",
+          updated: now - 5,
+          lng,
+          lat: -17,
+          alt: 200,
+        },
+        { hex: "B", updated: now - 650, lng, lat: -17 },
+        { hex: "C", updated: now, lng: 12, lat: -17 },
+      ],
+    });
   });
-  const response = await flights({AIRLABS_API_KEY:"test", AIRLABS_TRIAL_UNTIL:new Date((now+60)*1000).toISOString()});
+  const response = await flights({
+    AIRLABS_API_KEY: "test",
+    AIRLABS_TRIAL_UNTIL: new Date((now + 60) * 1000).toISOString(),
+  });
   assert.deepEqual(boxes.sort(), ["-22,-180,-12,-178", "-22,176,-12,180"]);
   assert.equal(response.headers.get("X-Flight-Source"), "AirLabs");
   const [track, ...others] = await response.json();
   assert.equal(track.label, "FJ1");
   assert.equal(track.time, now - 5);
   assert.equal(others.length, 0);
+});
+
+test("invalid or future timestamps cannot override current positions", () => {
+  const rows = [999, Infinity, NaN, 1061].map((time) => [
+    "abc",
+    "FJ",
+    null,
+    time,
+    null,
+    178,
+    -17,
+    500,
+  ]);
+  assert.deepEqual(
+    normalize(rows, 1000).map((t) => t.time),
+    [999],
+  );
+});
+
+test("expired trial stays inactive and a regional key never follows redirects", async (t) => {
+  const { flights } = await import("../worker/src/adsb.ts");
+  const requests: [string, string, string | undefined][] = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const host = new URL(url).hostname;
+    requests.push([host, opts.redirect, opts.headers?.["x-api-key"]]);
+
+    if (host === "api.adsb.lol") {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://example.org/" },
+      });
+    }
+
+    if (host === "opendata.adsb.fi")
+      return Response.json({ now: Date.now(), ac: [] });
+    return new Response(null, { status: 503 });
+  });
+  const result = await flights({
+    ADSB_LOL_API_KEY: "local-test-only",
+    AIRLABS_API_KEY: "expired",
+    AIRLABS_TRIAL_UNTIL: "2000-01-01T00:00:00Z",
+  });
+  assert.equal(result.headers.get("X-Flight-Source"), "adsb.fi");
+  assert.deepEqual(requests, [
+    ["opensky-network.org", "manual", undefined],
+    ["opensky-network.org", "manual", undefined],
+    ["api.adsb.lol", "manual", "local-test-only"],
+    ["opendata.adsb.fi", "manual", undefined],
+  ]);
+});
+
+test("provider errors cannot put a credential in diagnostic output", async (t) => {
+  const { flights } = await import("../worker/src/adsb.ts");
+  const log: string[] = [];
+  t.mock.method(console, "warn", (...args) => log.push(args.join(" ")));
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).includes("opendata.adsb.fi"))
+      return Response.json({ now: Date.now(), ac: [] });
+    throw Error("Failed request with local-test-only");
+  });
+  const result = await flights({ ADSB_LOL_API_KEY: "local-test-only" });
+  assert.equal(result.headers.get("X-Flight-Source"), "adsb.fi");
+  assert.ok(log.length >= 2);
+  assert.doesNotMatch(log.join(" "), /local-test-only/);
 });

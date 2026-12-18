@@ -35,7 +35,11 @@ export async function tracks(ctx: LayerContext, path: string, color: string) {
     ctx.signal.throwIfAborted();
     if (path === "adsb" && provider) {
       const area =
-        provider !== "OpenSky" ? "250 NM around Viti Levu" : "Nadi FIR";
+        provider === "OpenSky"
+          ? "Nadi FIR"
+          : provider === "AirLabs"
+            ? "Fiji islands"
+            : "250 NM around Viti Levu";
       window.dispatchEvent(
         new CustomEvent("spatial-status", {
           detail:

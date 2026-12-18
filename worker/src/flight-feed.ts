@@ -30,7 +30,7 @@ export class FlightFeed extends DurableObject<Env> {
           .catch(async (e) => {
             console.warn(
               "Regional flight refresh failed",
-              e instanceof Error ? e.message : "unknown",
+              e instanceof Error ? e.name : "unknown",
             );
             await this.ctx.storage.put("retry", Date.now() + 30000);
             throw e;

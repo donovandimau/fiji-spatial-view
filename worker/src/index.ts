@@ -25,7 +25,7 @@ export default {
       if (url.pathname === "/adsb")
         console.warn(
           "Flights fallback failed",
-          error instanceof Error ? error.message : "Unknown failure",
+          error instanceof Error ? error.name : "Unknown failure",
         );
       response = new Response("Data provider unavailable", { status: 502 });
     }
