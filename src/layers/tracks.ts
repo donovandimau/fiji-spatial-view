@@ -1,16 +1,21 @@
 import { C } from "../cesium";
 import { contains, type Track } from "../../shared/geo";
 import type { LayerContext } from "./types";
-export async function getJson<T>(ctx: LayerContext, path: string): Promise<T> {
+export async function getJson<T>(
+  ctx: LayerContext,
+  path: string,
+  onResponse?: (r: Response) => void,
+): Promise<T> {
   const response = await fetch(new URL(path, ctx.apiBase), {
     signal: ctx.signal,
   });
   if (!response.ok)
     throw Error(
-      response.status === 503 || response.status === 404
+      (response.status === 503 && path !== "adsb") || response.status === 404
         ? "Dataset is not configured"
         : "Data provider unavailable",
     );
+  onResponse?.(response);
   return response.json();
 }
 export async function tracks(ctx: LayerContext, path: string, color: string) {
@@ -19,8 +24,34 @@ export async function tracks(ctx: LayerContext, path: string, color: string) {
   let disposed = false;
   let records: Track[] = [];
   async function refresh() {
-    records = await getJson<Track[]>(ctx, path);
+    let delayed = false;
+    let snapshot = "";
+    let provider: string | null = null;
+    records = await getJson<Track[]>(ctx, path, (r) => {
+      provider = r.headers.get("X-Flight-Source");
+      delayed = r.headers.get("X-Flight-Delayed") === "true";
+      snapshot = r.headers.get("X-Flight-Snapshot")?.slice(11, 16) ?? "";
+    });
     ctx.signal.throwIfAborted();
+    if (path === "adsb" && provider) {
+      const area =
+        provider === "OpenSky"
+          ? "Nadi FIR"
+          : provider === "AirLabs"
+            ? "Fiji islands"
+            : "250 NM around Viti Levu";
+      window.dispatchEvent(
+        new CustomEvent("spatial-status", {
+          detail:
+            records.length +
+            " aircraft · " +
+            area +
+            " · " +
+            provider +
+            (delayed ? " · last update " + snapshot + " UTC" : ""),
+        }),
+      );
+    }
     render();
   }
   function render() {
